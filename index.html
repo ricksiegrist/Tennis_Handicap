@@ -571,7 +571,7 @@ a{color:var(--color-accent-700);text-decoration:none;} a:hover{color:var(--color
               <div style="background:var(--color-accent);color:#fff;padding:24px 20px;">
                 <div style="font:700 11px var(--font-heading);letter-spacing:2px;text-transform:uppercase;opacity:.85;">Match recorded</div>
                 <div style="font:800 26px/1.15 var(--font-heading);margin-top:6px;">{{ resWinner }}</div>
-                <div style="font-size:14px;margin-top:4px;">def. {{ resLoser }} · {{ resScore }}</div>
+                <div style="font-size:14px;margin-top:4px;">{{ resVerb }} {{ resLoser }} · {{ resScore }}</div>
                 <div style="font-size:12px;margin-top:8px;opacity:.85;">{{ resMeta }}</div>
               </div>
               <div style="padding:20px;">
@@ -819,7 +819,7 @@ class Component extends DCLogic {
     tab: 'roster', sel: null, addOpen: false, addName: '', addHcp: '',
     mType: 'singles', a1: '', a2: '', b1: '', b2: '', phase: 'setup',
     sets: [[-1, -1], [-1, -1], [-1, -1]], scoreErr: '', result: null,
-    editOpen: false, editVal: '', editErr: '', clearOpen: false, clearHistOpen: false, wipeOpen: false, wipeVal: '', recalcOpen: false, recalcMsg: '', mImportMsg: '', sync: 'syncing', decider: 'set', delOpen: false, importMsg: '', delMatch: '', boardBy: 'doubles', startUsed: 'auto', mFormat: 'bo3', mScoring: 'point', mOutcome: 'complete',
+    editOpen: false, editVal: '', editErr: '', clearOpen: false, clearHistOpen: false, wipeOpen: false, wipeVal: '', recalcOpen: false, recalcMsg: '', mImportMsg: '', sync: 'syncing', decider: 'set', delOpen: false, importMsg: '', delMatch: '', boardBy: 'doubles', startUsed: 'auto', mFormat: 'bo3', mScoring: 'adv', mOutcome: 'complete',
   };
   TABLE = [
     [0, 'Love\u2013love', 'love', 'love', 0, []],
@@ -845,8 +845,8 @@ class Component extends DCLogic {
     { k: 'pro10', label: '10-game pro set', b0: 0.41, b1: 0.31 },
   ];
   SCORINGS = [
-    { k: 'point', label: 'Deciding point at deuce' },
     { k: 'adv', label: 'Advantage scoring' },
+    { k: 'point', label: 'Deciding point at deuce' },
   ];
   OUTCOMES = [
     { k: 'complete', label: 'Played to a finish' },
@@ -968,9 +968,8 @@ class Component extends DCLogic {
       const sets = (sc.match(/\d+\s*[-\u2013:]\s*\d+/g) || []).map(s => s.split(/[-\u2013:]/).map(x => parseInt(x, 10)));
       const played = sets.filter(s => s.length === 2 && !isNaN(s[0]) && !isNaN(s[1]) && s[0] !== s[1]);
       if (!played.length) { skipped.push('row ' + (i + 1) + ' (no score)'); continue; }
-      let sa = 0, sb = 0;
-      played.forEach(([x, y]) => x > y ? sa++ : sb++);
-      if (sa === sb) { skipped.push('row ' + (i + 1) + ' (score not decisive)'); continue; }
+      let sa = 0, sb = 0, gA = 0, gB = 0;
+      played.forEach(([x, y]) => { gA += x; gB += y; x > y ? sa++ : sb++; });
       const typeRaw = at(r, cType).toLowerCase();
       const dbl = typeRaw ? /doub/.test(typeRaw) : !!(ids[1] && ids[3]);
       if (dbl && !(ids[1] && ids[3])) { skipped.push('row ' + (i + 1) + ' (doubles needs four players)'); continue; }
@@ -984,7 +983,7 @@ class Component extends DCLogic {
       out.push({
         id: 'm' + Date.now() + '_' + i, d, type: dbl ? 'doubles' : 'singles',
         a: dbl ? [ids[0], ids[1]] : [ids[0]], b: dbl ? [ids[2], ids[3]] : [ids[2]],
-        sets: played, win: sa > sb ? 'a' : 'b',
+        sets: played, win: sa !== sb ? (sa > sb ? 'a' : 'b') : gA !== gB ? (gA > gB ? 'a' : 'b') : 'tie',
         start: lvl ? 'Level (no start) (as played)' : 'Imported', startUsed: lvl ? 'level' : 'auto', mv: '',
       });
     }
@@ -1020,7 +1019,8 @@ class Component extends DCLogic {
       (m.sets || []).forEach(([a, b]) => { ga += a; gb += b; });
       const total = ga + gb;
       const win = ga === gb ? m.win : (ga > gb ? 'a' : 'b');
-      const winIds = win === 'a' ? A : B, loseIds = win === 'a' ? B : A;
+      const tie = win === 'tie';
+      const winIds = win === 'b' ? B : A, loseIds = win === 'b' ? A : B;
       const share = total ? (win === 'a' ? gb : ga) / total : 0;
       const hA = avg(A, type), hB = avg(B, type);
       const rawDiff = Math.abs(hA - hB);
@@ -1069,7 +1069,7 @@ class Component extends DCLogic {
         cur[id][type] = after;
         const notes = [...reasons];
         if (prov && !held) notes.push('provisional \u00d72');
-        hist[id].push({ d: m.d, label: '[' + type + '] ' + (w ? 'def. ' : 'lost to ') + this.names(w ? loseIds : winIds) + ' ' + scoreStr + (m.event ? ' \u00b7 ' + m.event : '') + ' (' + notes.join(', ') + ')', delta, after });
+        hist[id].push({ d: m.d, label: '[' + type + '] ' + (tie ? 'drew with ' : w ? 'def. ' : 'lost to ') + this.names(w ? loseIds : winIds) + ' ' + scoreStr + (m.event ? ' \u00b7 ' + m.event : '') + ' (' + notes.join(', ') + ')', delta, after });
         if (delta !== 0) (w ? mvW : mvL).push((delta < 0 ? '\u2212' : '+') + Math.abs(delta));
       });
       const uq = arr => [...new Set(arr)].join('/');
@@ -1088,7 +1088,7 @@ class Component extends DCLogic {
   recCount(pid, type) { return this.state.data.matches.filter(m => (m.a.includes(pid) || m.b.includes(pid)) && (!type || m.type === type)).length; }
   isProv(p, type) { const n = this.cfg().provN; if (!n) return false; if (p.prov === false) return false; if (p.prov === true) return true; return (p.pm || 0) + this.recCount(p.id, type) < n; }
   sideHcp(ids, dbl) { const hs = ids.map(id => { const p = this.pById(id); return dbl ? p.hcpD : p.hcp; }); return Math.round(hs.reduce((a, b) => a + b, 0) / hs.length * 10) / 10; }
-  rec(pid, type) { let w = 0, l = 0; this.state.data.matches.forEach(m => { if (type && (m.type === 'doubles' ? 'doubles' : 'singles') !== type) return; const inA = m.a.includes(pid), inB = m.b.includes(pid); if (!inA && !inB) return; ((m.win === 'a') === inA) ? w++ : l++; }); return w + '\u2013' + l; }
+  rec(pid, type) { let w = 0, l = 0; this.state.data.matches.forEach(m => { if (type && (m.type === 'doubles' ? 'doubles' : 'singles') !== type) return; const inA = m.a.includes(pid), inB = m.b.includes(pid); if (!inA && !inB) return; if (m.win === 'tie') { w += 0.5; l += 0.5; return; } ((m.win === 'a') === inA) ? w++ : l++; }); const h = x => Math.floor(x) + (x % 1 ? '\u00bd' : ''); w = h(w); l = h(l); return w + '\u2013' + l; }
   persist(data) { try { localStorage.setItem(this.KEY, JSON.stringify(data)); } catch (e) { } this.cloudPush(data); }
   renderVals() {
     const st = this.state, data = st.data;
@@ -1165,10 +1165,10 @@ class Component extends DCLogic {
       const played = isTB ? [rawRows[0], rawRows[1], (tbRaw[0] > tbRaw[1] ? [1, 0] : [0, 1])] : rawRows;
       let sa = 0, sb = 0, ga = 0, gb = 0;
       played.forEach(([a, b]) => { ga += a; gb += b; a > b ? sa++ : sb++; });
-      if (!played.length || sa === sb) { set({ scoreErr: 'Enter a decisive score — one side must take more sets. Tied or empty sets are ignored.' }); return; }
+      if (!played.length) { set({ scoreErr: 'Enter at least one completed set. Tied or empty sets are ignored.' }); return; }
       const A = dbl ? [cur.a1, cur.a2] : [cur.a1], B = dbl ? [cur.b1, cur.b2] : [cur.b1];
-      const win = sa > sb ? 'a' : 'b';
-      const winIds = win === 'a' ? A : B, loseIds = win === 'a' ? B : A;
+      const win = sa !== sb ? (sa > sb ? 'a' : 'b') : ga !== gb ? (ga > gb ? 'a' : 'b') : 'tie';
+      const winIds = win === 'b' ? B : A, loseIds = win === 'b' ? A : B;
       const scoreStr = played.map(([a, b], k) => {
         const tbk = tbRaw && k === 2;
         const src = tbk ? tbRaw : [a, b];
@@ -1205,12 +1205,12 @@ class Component extends DCLogic {
       set({
         data: nd, phase: 'result', scoreErr: '',
         result: {
-          winner: this.names(winIds), loser: this.names(loseIds), score: scoreStr, adj,
+          winner: this.names(winIds), loser: this.names(loseIds), verb: win === 'tie' ? 'drew with' : 'def.', score: scoreStr, adj,
           meta: (dbl ? 'Doubles' : 'Singles') + ' \u00b7 games started ' + startLabel + ' \u00b7 ' + saved.mv,
         },
       });
     };
-    const resetMatch = () => set({ phase: 'setup', a1: '', a2: '', b1: '', b2: '', mType: 'singles', startUsed: 'auto', decider: 'set', mFormat: 'bo3', mScoring: 'point', mOutcome: 'complete', sets: [[-1, -1], [-1, -1], [-1, -1]], scoreErr: '', result: null });
+    const resetMatch = () => set({ phase: 'setup', a1: '', a2: '', b1: '', b2: '', mType: 'singles', startUsed: 'auto', decider: 'set', mFormat: 'bo3', mScoring: 'adv', mOutcome: 'complete', sets: [[-1, -1], [-1, -1], [-1, -1]], scoreErr: '', result: null });
     const addPlayer = () => {
       const name = this.state.addName.trim(), h = parseFloat(this.state.addHcp);
       if (!name || isNaN(h)) return;
@@ -1221,10 +1221,10 @@ class Component extends DCLogic {
       set({ data: nd, addOpen: false, addName: '', addHcp: '' });
     };
     const matchesView = [...data.matches].reverse().map(m => {
-      const wIds = m.win === 'a' ? m.a : m.b, lIds = m.win === 'a' ? m.b : m.a;
+      const wIds = m.win === 'b' ? m.b : m.a, lIds = m.win === 'b' ? m.a : m.b;
       return {
-        date: m.d, title: this.names(wIds) + ' def. ' + this.names(lIds),
-        score: m.sets.map(([a, b]) => (m.win === 'a' ? a + '\u2013' + b : b + '\u2013' + a)).join(', '),
+        date: m.d, title: this.names(wIds) + (m.win === 'tie' ? ' drew with ' : ' def. ') + this.names(lIds),
+        score: m.sets.map(([a, b]) => (m.win !== 'b' ? a + '\u2013' + b : b + '\u2013' + a)).join(', '),
         tag: (m.type === 'doubles' ? 'DOUBLES' : 'SINGLES') + ' · STARTED ' + m.start.toUpperCase(),
         delta: (() => { const v = String(m.mv || '').trim(); return (!v || v.startsWith('/') || v.endsWith('/') || /^\s*\/\s*\+?0\.0$/.test(v) || /^\s*\/\s*$/.test(v)) ? 'no change' : v; })(),
         confirming: st.delMatch === m.id,
@@ -1351,7 +1351,7 @@ class Component extends DCLogic {
       setsView,
       scoreErr: st.scoreErr, scoreErrShow: !!st.scoreErr,
       finish, resetMatch,
-      resWinner: st.result ? st.result.winner : '', resLoser: st.result ? st.result.loser : '',
+      resWinner: st.result ? st.result.winner : '', resLoser: st.result ? st.result.loser : '', resVerb: st.result ? (st.result.verb || 'def.') : 'def.',
       resScore: st.result ? st.result.score : '', resMeta: st.result ? st.result.meta : '',
       resAdj: st.result ? st.result.adj : [],
       matchesView, boardView,
